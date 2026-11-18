@@ -52,17 +52,24 @@ python main.py
 
 ### Local video chronicles (macOS)
 
-Run one episode by Moscow calendar date. The command reads Telegram through a
-user session, generates the script on local oMLX, and renders a vertical MP4
-with offline Fish Audio S2 Pro narration and on-screen captions. It never
-posts to Telegram.
+Run one episode by Moscow calendar date. The default script backend is local
+oMLX. `--llm glm` uses GLM‑5.3‑Flash through OpenCode and its Z.ai Coding Plan
+provider. It passes the selected day's text, nicknames, existing titles and
+reply structure to Z.ai. Fish Audio S2 Pro and rendering run on the Mac.
+Nothing is posted unless you pass `--send`.
 
 1. Install the project dependencies in `.venv`, and have `uv`, FFmpeg (with
    `libx264`) and an Apple Silicon Mac available.
-2. Set `CHAT_ID`, `TG_API_ID`, `TG_API_HASH` and optionally `TG_SESSION` in
-   `.env`, then run `.venv/bin/python auth_pyrogram.py` once to authorize the
-   Telegram user session.
-3. Start oMLX on loopback and set `CHRONICLE_MODEL` to a loaded local model's
+2. Set `CHAT_ID`, `TG_API_ID`, `TG_API_HASH` in `.env`. The CLI reuses the
+   Telethon session at `~/Movies/W40K Chronicles/.telegram/w40k-user.session`;
+   if it isn't there, it uses the Pyrogram session created with
+   `.venv/bin/python auth_pyrogram.py`. If `CHAT_ID` is unset, the CLI accepts
+   the default `bot.db` only when it records exactly one chat.
+3. For GLM, install OpenCode and set your Coding Plan `GLM_API_KEY` in `.env`.
+   Put the tagged catalog and images in `backgrounds/` and the fixed voice
+   sample and transcript in `voices/archivist.wav` and `voices/archivist.txt`
+   under `~/Movies/W40K Chronicles`. For the local backend instead, start
+   oMLX on loopback and set `CHRONICLE_MODEL` to a loaded local model's
    API ID. If oMLX requires a key, set `CHRONICLE_LLM_KEY` to its local API key.
    `CHRONICLE_LLM_URL` defaults to `http://127.0.0.1:8000/v1`.
 4. Download and check the voice model once; the second command verifies it
@@ -80,13 +87,22 @@ posts to Telegram.
 5. Create an episode, optionally importing previous chronicles and titles:
 
    ```bash
-   .venv/bin/python -m chronicle --date 2026-11-16 --import-legacy bot.db
+   .venv/bin/python -m chronicle --date 2026-11-18 --llm glm
+   .venv/bin/python -m chronicle --date 2026-11-18 --llm glm --send
    ```
 
-   The import does not edit `bot.db`; omit `--import-legacy` on later runs.
+   `--send` requires the `BOT_TOKEN` of `@w40k_log_bot` in `.env`; the bot
+   must be able to send videos to the source chat. It reuses a matching
+   local MP4 and records the Telegram message ID after a successful upload.
+   If the video is larger than the Bot API's 50 MB limit, it is compressed
+   locally before upload without regenerating the narration.
+   If upload times out, check the chat before retrying.
+
+   The import does not edit `bot.db`; use `--import-legacy` only to select
+   a different source database.
    Legacy titles without an unambiguous match to a Telegram username remain
    separate, rather than being assigned by display name.
-   The MP4 goes to `~/Movies/W40K Chronicles/videos/w40k-2026-11-16.mp4`.
+   The GLM MP4 goes to `~/Movies/W40K Chronicles/videos/w40k-2026-11-18-glm-flash-archive.mp4`.
    `~/Movies/W40K Chronicles/chronicle.sqlite3` contains chat text and
    continuity data; keep it private. To use another folder, pass `--root`.
 

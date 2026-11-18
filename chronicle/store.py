@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS relations (
     chat_id INTEGER, first_id INTEGER, second_id INTEGER, description TEXT, evidence TEXT,
     PRIMARY KEY (chat_id, first_id, second_id, evidence)
 );
+CREATE TABLE IF NOT EXISTS video_artifacts (
+    chat_id INTEGER, day TEXT, llm TEXT, path TEXT, sha256 TEXT, telegram_message_id INTEGER,
+    PRIMARY KEY (chat_id, day, llm)
+);
 """
 
 
@@ -117,6 +121,28 @@ class Store:
             db.executemany(
                 "UPDATE characters SET title=? WHERE chat_id=? AND user_id=? AND title IS NULL",
                 [(title, chat_id, user_id) for user_id, title in titles.items()],
+            )
+
+    def artifact(self, chat_id, day, llm):
+        with self.connect() as db:
+            return db.execute(
+                """SELECT path, sha256, telegram_message_id FROM video_artifacts
+                WHERE chat_id=? AND day=? AND llm=?""", (chat_id, day.isoformat(), llm),
+            ).fetchone()
+
+    def record_artifact(self, chat_id, day, llm, path, digest):
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO video_artifacts VALUES (?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(chat_id, day, llm) DO UPDATE SET path=excluded.path, sha256=excluded.sha256""",
+                (chat_id, day.isoformat(), llm, str(path), digest),
+            )
+
+    def record_publication(self, chat_id, day, llm, message_id):
+        with self.connect() as db:
+            db.execute(
+                """UPDATE video_artifacts SET telegram_message_id=?
+                WHERE chat_id=? AND day=? AND llm=?""", (message_id, chat_id, day.isoformat(), llm),
             )
 
     def save_relation(self, chat_id: int, first: int, second: int,
