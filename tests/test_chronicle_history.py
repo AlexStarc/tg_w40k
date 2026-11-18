@@ -6,10 +6,10 @@ from chronicle.history import read_day
 
 async def test_read_day():
     def message(id, stamp, **data):
-        fields = dict(
-            id=id, date=datetime.fromisoformat(stamp), text=None, caption=None,
-            from_user=None, sender_chat=None, reply_to_message_id=None,
-        )
+        fields = {
+            "id": id, "date": datetime.fromisoformat(stamp), "text": None, "caption": None,
+            "from_user": None, "sender_chat": None, "reply_to_message_id": None,
+        }
         fields.update(data)
         return SimpleNamespace(**fields)
 

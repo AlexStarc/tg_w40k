@@ -1,9 +1,9 @@
+import json
+import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import astuple
 from datetime import date
-import json
 from pathlib import Path
-import sqlite3
 
 from .history import Message
 
@@ -112,6 +112,13 @@ class Store:
                 DO UPDATE SET script=excluded.script""", (chat_id, day.isoformat(), script),
             )
 
+    def save_titles(self, chat_id: int, titles: dict[int, str]):
+        with self.connect() as db:
+            db.executemany(
+                "UPDATE characters SET title=? WHERE chat_id=? AND user_id=? AND title IS NULL",
+                [(title, chat_id, user_id) for user_id, title in titles.items()],
+            )
+
     def save_relation(self, chat_id: int, first: int, second: int,
                       description: str, evidence: list[int]) -> bool:
         ids = sorted(set(evidence))
@@ -147,4 +154,4 @@ class Store:
                 """SELECT first_id, second_id, description, evidence FROM relations
                 WHERE chat_id=? ORDER BY rowid DESC""", (chat_id,),
             ) if first in participants or second in participants][:20]
-        return dict(chronicles=chronicles, characters=characters, relations=relations)
+        return {"chronicles": chronicles, "characters": characters, "relations": relations}

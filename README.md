@@ -50,6 +50,46 @@ python main.py
 
 ## Commands
 
+### Local video chronicles (macOS)
+
+Run one episode by Moscow calendar date. The command reads Telegram through a
+user session, generates the script on local oMLX, and renders a vertical MP4
+with offline Fish Audio S2 Pro narration and on-screen captions. It never
+posts to Telegram.
+
+1. Install the project dependencies in `.venv`, and have `uv`, FFmpeg (with
+   `libx264`) and an Apple Silicon Mac available.
+2. Set `CHAT_ID`, `TG_API_ID`, `TG_API_HASH` and optionally `TG_SESSION` in
+   `.env`, then run `.venv/bin/python auth_pyrogram.py` once to authorize the
+   Telegram user session.
+3. Start oMLX on loopback and set `CHRONICLE_MODEL` to a loaded local model's
+   API ID. If oMLX requires a key, set `CHRONICLE_LLM_KEY` to its local API key.
+   `CHRONICLE_LLM_URL` defaults to `http://127.0.0.1:8000/v1`.
+4. Download and check the voice model once; the second command verifies it
+   from cache:
+
+   ```bash
+   probe="$(mktemp -d)"
+   uvx --python 3.13 --from mlx-speech==0.5.6 mlx-speech tts \
+     --model fish-s2-pro --text 'Начинаем хронику.' -o "$probe/fish.wav"
+   HF_HUB_OFFLINE=1 uvx --offline --python 3.13 --from mlx-speech==0.5.6 mlx-speech tts \
+     --model fish-s2-pro --text 'Начинаем хронику.' -o "$probe/fish-offline.wav"
+   afplay "$probe/fish-offline.wav"
+   ```
+
+5. Create an episode, optionally importing previous chronicles and titles:
+
+   ```bash
+   .venv/bin/python -m chronicle --date 2026-11-16 --import-legacy bot.db
+   ```
+
+   The import does not edit `bot.db`; omit `--import-legacy` on later runs.
+   Legacy titles without an unambiguous match to a Telegram username remain
+   separate, rather than being assigned by display name.
+   The MP4 goes to `~/Movies/W40K Chronicles/videos/w40k-2026-11-16.mp4`.
+   `~/Movies/W40K Chronicles/chronicle.sqlite3` contains chat text and
+   continuity data; keep it private. To use another folder, pass `--root`.
+
 ### Chronicles
 
 | Command | Description |

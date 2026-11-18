@@ -45,4 +45,8 @@ def test_legacy_import_preserves_existing_and_binds_once(tmp_path):
     context = store.context(-100, DAY, {7, 8, 9})
     assert context["chronicles"] == [("2026-11-14", "Архив"), ("2026-11-15", "Новый текст")]
     assert context["characters"] == [(7, "newnick", "Канонисса"), (8, "same", None), (9, "Same", None)]
+    store.save_titles(-100, {7: "Не заменять", 8: "Новый титул", 99: "Не создавать"})
+    assert store.context(-100, DAY, {7, 8, 99})["characters"] == [
+        (7, "newnick", "Канонисса"), (8, "same", "Новый титул"),
+    ]
     assert legacy.read_bytes() == original
