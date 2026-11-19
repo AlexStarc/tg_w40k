@@ -72,17 +72,22 @@ def select_portrait(speaker, rows):
     return candidates[slot % len(candidates)]
 
 
-def overlay(path, title, speaker, caption, role, credit, day, portrait=None):
+def overlay(path, title, speaker, caption, role, credit, day, portrait=None, username=None):
     layer = Image.new("RGBA", (720, 1280))
     draw = ImageDraw.Draw(layer)
-    small, medium, large, sub = (ImageFont.truetype(FONT, x) for x in (20, 27, 39, 37))
+    small, large, sub = (ImageFont.truetype(FONT, x) for x in (20, 39, 37))
     draw.rectangle((0, 0, 720, 230), fill=(16, 19, 16, 220))
     draw.line((28, 229, 692, 229), fill="#ac8852", width=2)
     draw.text((33, 30), f"ИМПЕРСКИЙ АРХИВ   /   {day:%d·%m·%Y}", font=small, fill="#c0a77f")
     heading = "\n".join(wrap(draw, title, large, 652)[:2])
     draw.multiline_text((32, 63), heading, font=large, fill="#ece3ce", spacing=1)
     color = {"narrator": "#f1c77d", "vox": "#9ed8bc", "character": "#e6dec7"}[role]
-    draw.text((34, 177), speaker[:47], font=medium, fill=color)
+    label = f"@{username} · {speaker}" if username else speaker
+    lines = wrap(draw, label, small, 652)
+    if len(lines) > 2:
+        lines = lines[:2]
+        lines[-1] += "…"
+    draw.multiline_text((34, 164), "\n".join(lines), font=small, fill=color, spacing=3)
     draw.rounded_rectangle((24, 1046, 696, 1174), radius=12, fill=(10, 12, 11, 224))
     draw.multiline_text((360, 1071), caption, font=sub, fill="#fff3d7",
                         anchor="ma", align="center", spacing=7)
@@ -100,7 +105,7 @@ def render_story(data, root, day, output):
     voices = {}
     turns = [turn.copy() for turn in data["turns"]]
     for turn in turns:
-        speaker, voice = turn["speaker"], turn["voice"]
+        speaker, voice = str(turn["speaker_key"]), turn["voice"]
         turn["style"], turn["pitch"] = voices.setdefault((voice, speaker), style(speaker, voice))
     bank = root / "backgrounds"
     catalog = json.loads((bank / "catalog.json").read_text())
@@ -168,7 +173,7 @@ def render_story(data, root, day, output):
                                      centering=(0.5, 0.42)).save(work / "background.jpg")
                 cues = captions(turn["text"])
                 portrait = None
-                speaker_key = turn["speaker"].casefold()
+                speaker_key = turn["speaker_key"]
                 if (turn["voice"] != "narrator" and speaker_key not in shown_speakers
                         and turn_start - last_portrait_frame >= FPS * 12 and portrait_count < 3):
                     selected = select_portrait(turn["speaker"], catalog)
@@ -188,7 +193,7 @@ def render_story(data, root, day, output):
                     credit = source["game"].replace("Warhammer 40,000: ", "")
                     overlay(work / "overlay.png", turn["section"], turn["speaker"], caption,
                             turn["voice"], "W40K   •   " + credit, day,
-                            portrait=portrait if idx == 0 else None)
+                            portrait=portrait if idx == 0 else None, username=turn["username"])
                     name = f"scene-{seq:03d}.mp4"
                     clips.append(f"file '{name}'\n")
                     zoom = f"1+0.095*(1-exp(-(on+{section_frame})/105))"
