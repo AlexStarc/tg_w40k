@@ -10,3 +10,4 @@ pillow
 pyrofork
 tgcrypto
 pytesseract
+telethon>=1.42,<2
