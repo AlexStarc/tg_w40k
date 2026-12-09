@@ -37,13 +37,17 @@ def test_guest_label_comes_from_telegram_and_saved_rank(nickname):
             {"voice": "narrator", "text": "Архивариус открывает запись.",
              "shot": "archive", "section": "Архив"},
             {"author": "a1", "evidence": [1], "speaker": "@invented_nick",
+             "lead_in": "По воксу {speaker} передал:",
              "voice": "vox", "text": "Принято.", "shot": "vox", "section": "Архив"},
             {"voice": "narrator", "text": "Так завершился очередной дозор.",
              "shot": "archive", "section": "Архив"},
         ],
     }), {1: Message(7, 0, 10, nickname, "Принято", None)}, {"a1": 10}, {10: "Магос"})
-    assert result["turns"][1]["speaker"] == "Магос"
-    assert result["turns"][1]["username"] == nickname
+    assert result["turns"][1]["voice"] == "narrator"
+    assert result["turns"][1]["speaker_key"] == "narrator"
+    assert result["turns"][1]["text"] == "По воксу Магос передал:"
+    assert result["turns"][2]["speaker"] == "Магос"
+    assert result["turns"][2]["username"] == nickname
 
 
 @pytest.mark.parametrize(("author", "evidence"), [
@@ -63,7 +67,7 @@ def test_new_rank_keeps_latest_nick_and_stable_speaker_across_roles():
     narrator = {"voice": "narrator", "text": "Архивариус открывает запись, чтобы рассказать эту историю.",
                 "shot": "archive", "section": "Архив"}
     guest = {**narrator, "author": "a1", "evidence": [1], "voice": "character", "text": "Принято.",
-             "username": "fake"}
+             "username": "fake", "lead_in": "На это {speaker} ответил:"}
     result = parse_story(json.dumps({
         "title": "Запись",
         "characters": [{"author": "a1", "title": "Техножрец"}],
@@ -71,6 +75,19 @@ def test_new_rank_keeps_latest_nick_and_stable_speaker_across_roles():
     }), {1: Message(7, 0, 10, "old_nick", "Принято", None),
          2: Message(8, 1, 10, "new_nick", "Принято", None)}, {"a1": 10}, {})
     assert result["characters"] == {10: "Техножрец"}
-    assert [(t["username"], t["speaker"], t["speaker_key"]) for t in result["turns"][1:3]] == [
+    assert [t["voice"] for t in result["turns"]] == ["narrator", "narrator", "character",
+                                                     "narrator", "vox", "narrator"]
+    assert [(t["username"], t["speaker"], t["speaker_key"]) for t in result["turns"]
+            if t["voice"] != "narrator"] == [
         ("new_nick", "Техножрец", 10), ("new_nick", "Техножрец", 10),
     ]
+
+
+@pytest.mark.parametrize("lead", [None, "Кто-то сказал:", "{speaker} и {speaker}:", "{speaker} передал @fake:"])
+def test_guest_without_verified_archivist_lead_in_is_rejected(lead):
+    narrator = {"voice": "narrator", "text": "Архивариус открывает запись.",
+                "shot": "archive", "section": "Архив"}
+    guest = {**narrator, "author": "a1", "evidence": [1], "voice": "vox", "lead_in": lead}
+    with pytest.raises(ValueError, match="archivist lead-in"):
+        parse_story(json.dumps({"title": "Запись", "turns": [narrator, guest, narrator]}),
+                    {1: Message(7, 0, 10, "first", "Принято", None)}, {"a1": 10}, {10: "Магос"})

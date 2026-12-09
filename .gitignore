@@ -39,3 +39,12 @@ bank.json
 mempalace.yaml
 entities.json
 memes_out/
+
+# Agent config with real API keys — never commit
+opencode.json
+.haft/
+.opencode/
+
+# Miner runtime outputs
+socks_tg.txt
+socks_mine.log

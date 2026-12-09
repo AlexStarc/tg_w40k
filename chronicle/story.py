@@ -5,7 +5,8 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-MODEL = "zai-coding-plan/glm-5.3-flash"
+MODEL = "zai-coding-plan/glm-5.4"
+GLM_TIMEOUT_SECONDS = 600
 PRIVATE = re.compile(r"https?://\S+|(?:t\.me|telegram\.me)/\S+|\+?\d[\d ()-]{9,}\d", re.IGNORECASE)
 PROMPT = """
 Ты — усталый архивариус Империума во вселенной Warhammer 40000. Напиши единый
@@ -21,8 +22,12 @@ PROMPT = """
 Верни JSON: title, turns (не более 20), characters, relations. Каждая реплика содержит
 voice (narrator/character/vox), text (до 240 символов), shot
 (forge/hive/void/archive/vox), section (короткий заголовок эпизода). Для character и vox
-обязательны author (например "a1") и evidence (список порядковых номеров исходных
-сообщений только этого автора). Если автора не удаётся установить, перескажи эпизод
+обязательны author (например "a1"), evidence (список порядковых номеров исходных
+сообщений только этого автора) и lead_in: короткая фраза архивариуса перед репликой
+с буквальным маркером {speaker}, куда программа подставит звание. Примеры:
+«По общему воксу {speaker} передал:» или «На это {speaker} ответила:».
+Различай ответ, возражение и передачу по смыслу; не выдумывай адресата.
+Не повторяй подводку в соседней реплике архивариуса. Если автора не удаётся установить, перескажи эпизод
 голосом архивариуса. Не добавляй speaker или username. Первый кадр archive.
 characters — [{author: "a1", title: "звание без имени"}] для новых говорящих.
 relations — [{first: "a1", second: "a2", description: "фактическое взаимодействие",
@@ -63,7 +68,8 @@ def parse_story(raw, rows, authors, titles):
         if (user and user > 0 and user not in titles and isinstance(name, str)
                 and 0 < len(name.strip()) <= 96 and not PRIVATE.search(name) and "@" not in name):
             characters.setdefault(user, name.strip())
-    spoken = archived = guests = streak = 0
+    spoken = archived = guests = 0
+    narrated_turns = []
     for turn in turns:
         voice = turn["voice"]
         if voice not in {"narrator", "character", "vox"} or turn["shot"] not in {"archive", "hive", "forge", "void", "vox"}:
@@ -79,7 +85,6 @@ def parse_story(raw, rows, authors, titles):
             turn["username"] = None
             turn["speaker_key"] = "narrator"
             archived += amount
-            streak = 0
         else:
             alias = turn.get("author")
             user = authors.get(alias) if isinstance(alias, str) else None
@@ -94,10 +99,22 @@ def parse_story(raw, rows, authors, titles):
             nickname = names.get(user)
             turn["username"] = nickname if nickname and re.fullmatch(r"[A-Za-z0-9_]{1,32}", nickname) else None
             turn["speaker_key"] = user
+            lead = turn.get("lead_in")
+            if (not isinstance(lead, str) or lead.count("{speaker}") != 1
+                    or not 1 <= len(lead.strip()) <= 145 or PRIVATE.search(lead) or "@" in lead
+                    or re.search(r"[{}]", lead.replace("{speaker}", ""))):
+                raise ValueError("Guest turn requires an archivist lead-in naming its speaker")
+            lead = lead.strip().replace("{speaker}", rank)
+            if lead[-1] not in ".!?:":
+                lead += ":"
+            narrated_turns.append({
+                "voice": "narrator", "speaker": "Архивариус", "speaker_key": "narrator",
+                "username": None, "text": lead, "shot": turn["shot"], "section": turn["section"],
+            })
+            archived += len(lead.split())
+            spoken += len(lead.split())
             guests += 1
-            streak += 1
-            if streak > 2:
-                raise ValueError("Guest voices took over the story")
+        narrated_turns.append(turn)
     if archived * 3 < spoken * 2 or guests > 5:
         raise ValueError("The archivist must lead the story")
     title = result["title"]
@@ -116,7 +133,8 @@ def parse_story(raw, rows, authors, titles):
                               "evidence": [rows[index].message_id for index in evidence]})
     turns[0]["section"] = "Перед записью"
     turns[0]["shot"] = "archive"
-    return {"title": title, "turns": turns, "scenes": [{"narration": t["text"]} for t in turns],
+    return {"title": title, "turns": narrated_turns,
+            "scenes": [{"narration": t["text"]} for t in narrated_turns],
             "characters": characters, "relations": relations}
 
 
@@ -129,7 +147,17 @@ def generate_glm_story(rows, context, api_key):
             "ZHIPU_API_KEY": api_key,
             **{f"XDG_{key}_HOME": str(root / key.lower()) for key in ("CONFIG", "DATA", "CACHE", "STATE")},
         }
-        config = {"share": "disabled", "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}
+        provider, model = MODEL.split("/", 1)
+        config = {
+            "share": "disabled",
+            "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+            "providers": {
+                provider: {
+                    "settings": {"headerTimeout": GLM_TIMEOUT_SECONDS * 1000},
+                    "models": {model: {}},
+                },
+            },
+        }
         (root / "opencode.json").write_text(json.dumps(config))
         prompt = root / "story.txt"
         body = ("\nДанные [номер, автор, ник, звание, ответ на номер, текст]:\n"
@@ -140,11 +168,11 @@ def generate_glm_story(rows, context, api_key):
         for attempt in range(2):
             try:
                 run = subprocess.run(command, env=env, cwd=root, capture_output=True, text=True,
-                                     timeout=300, check=False)
+                                     timeout=GLM_TIMEOUT_SECONDS, check=False)
             except subprocess.TimeoutExpired:
-                raise RuntimeError("GLM Flash did not reply within five minutes") from None
+                raise RuntimeError(f"GLM‑5.4 did not reply within {GLM_TIMEOUT_SECONDS // 60} minutes") from None
             if run.returncode:
-                raise RuntimeError("OpenCode could not use GLM Flash via Coding Plan")
+                raise RuntimeError("OpenCode could not use GLM‑5.4 via Coding Plan")
             try:
                 return parse_story(run.stdout, messages, authors, titles)
             except (ValueError, KeyError, TypeError) as exc:

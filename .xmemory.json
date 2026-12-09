@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "instances": [
+    {
+      "id": "c061af68-b1b3-4ded-b033-3985b35d72dd",
+      "name": "tg_w40k agent memory",
+      "purpose": "Working memory: tasks, execution steps, tool usage, project facts, open questions",
+      "tier": "autoload",
+      "engage": [
+        "When starting or resuming any agent task in this project; after completing significant steps; when learning tool/project gotchas"
+      ]
+    }
+  ]
+}

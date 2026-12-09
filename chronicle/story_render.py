@@ -18,12 +18,52 @@ STYLES = (
 )
 FPS = 24
 PORTRAIT_ROLES = {
+    "inquisitor": r"\bинквизитор\w*\b",
+    "commissar": r"\bкомиссар\w*\b",
+    "canoness": r"\bканонисс\w*\b",
+    "assassin": r"\b(?:ассасин\w*|виндикар\w*|каллидус\w*)\b",
+    "grey-knight": r"\b(?:сер(?:ый|ого|ому|ым) рыцар\w*|серых рыцар\w*)\b",
     "mechanicus": r"\b(?:техножрец\w*|техно-жрец\w*|магос\w*|скитари\w*)\b",
-    "sororitas": r"\b(?:канонисс\w*|сорорит\w*|сестр[аы] битвы)\b",
+    "sororitas": r"\b(?:сорорит\w*|сестр[аы] битвы)\b",
     "astra-militarum": r"\b(?:гвардеец\w*|гвардейц\w*|астра милитарум|имперск\w+ гварди\w+)\b",
     "custodes": r"\b(?:кустодес\w*|кустодиан\w*)\b",
     "astartes": r"\b(?:астартес\w*|космодесантник\w*|ультрамарин\w*)\b",
 }
+PORTRAIT_FALLBACK = {"canoness": "sororitas", "grey-knight": "astartes"}
+EXCLUDED_BACKGROUND_TAGS = {"text", "ui", "promo"}
+
+
+def background_pool(catalog, shot):
+    clean = [row for row in catalog if not EXCLUDED_BACKGROUND_TAGS.intersection(row["tags"])]
+    return [row for row in clean if shot in row["tags"]] or clean or catalog
+
+
+def previous_backgrounds(videos, day, catalog):
+    for video in sorted(videos.glob("w40k-????-??-??-glm-flash-archive.mp4"), reverse=True):
+        if video.name[5:15] >= day.isoformat():
+            continue
+        try:
+            history = json.loads(video.with_suffix(".backgrounds.json").read_text())
+            if isinstance(history, list) and history and all(isinstance(name, str) for name in history):
+                return history
+        except (OSError, ValueError):
+            pass
+        # Older episodes always opened on the first archive image by quality and filename.
+        return [min(background_pool(catalog, "archive"), key=lambda row: (
+            "portrait-format" not in row["tags"], "battle" in row["tags"], row["file"],
+        ))["file"]]
+    return []
+
+
+def select_background(catalog, shot, day, used, previous):
+    return min(background_pool(catalog, shot), key=lambda row: (
+        not used and bool(previous) and row["file"] == previous[0],
+        row["file"] in used,
+        row["file"] in previous,
+        "portrait-format" not in row["tags"],
+        "battle" in row["tags"],
+        hashlib.sha256(f"{day.isoformat()}:{shot}:{row['file']}".encode()).digest(),
+    ))
 
 
 def ffmpeg(*args):
@@ -60,12 +100,22 @@ def select_portrait(speaker, rows):
     if re.search(r"\b(?:хаос\w*|еретик\w*|предател\w*)\b", speaker, re.IGNORECASE):
         return None
     roles = [key for key, pattern in PORTRAIT_ROLES.items() if re.search(pattern, speaker, re.IGNORECASE)]
+    for specific, broad in (*PORTRAIT_FALLBACK.items(), ("commissar", "astra-militarum")):
+        if specific in roles and broad in roles:
+            roles.remove(broad)
     if len(roles) != 1:
         return None
-    candidates = sorted(
-        (row for row in rows if {"portrait", "role:" + roles[0]}.issubset(row["tags"])),
-        key=lambda row: row["file"],
-    )
+    role = roles[0]
+    candidates = []
+    for tag in (role, PORTRAIT_FALLBACK.get(role)):
+        if not tag:
+            continue
+        candidates = sorted(
+            (row for row in rows if {"portrait", "role:" + tag}.issubset(row["tags"])),
+            key=lambda row: row["file"],
+        )
+        if candidates:
+            break
     if not candidates:
         return None
     slot = int.from_bytes(hashlib.sha256(speaker.casefold().encode()).digest()[:2], "big")
@@ -115,6 +165,7 @@ def render_story(data, root, day, output):
     ]
     if not catalog:
         raise ValueError("No local background images")
+    previous = previous_backgrounds(root / "videos", day, catalog)
     with TemporaryDirectory(dir=output.parent, prefix=".flash-") as folder:
         work = Path(folder)
         (work / "turns.json").write_text(json.dumps(turns, ensure_ascii=False))
@@ -129,6 +180,7 @@ def render_story(data, root, day, output):
         clips = []
         source = None
         used_assets = set()
+        background_sequence = []
         shown_speakers = set()
         last_portrait_frame = -FPS * 12
         portrait_count = 0
@@ -158,16 +210,9 @@ def render_story(data, root, day, output):
                 if visual != last_visual:
                     section_frame = 0
                     last_visual = visual
-                    matches = [
-                        row for row in catalog if turn["shot"] in row["tags"]
-                        and not {"text", "ui", "promo"}.intersection(row["tags"])
-                    ]
-                    available = [row for row in matches if row["file"] not in used_assets]
-                    options = available or matches or catalog
-                    source = min(options, key=lambda row: (
-                        "portrait-format" not in row["tags"], len(set(row["tags"]) & {"battle"}), row["file"],
-                    ))
+                    source = select_background(catalog, turn["shot"], day, used_assets, previous)
                     used_assets.add(source["file"])
+                    background_sequence.append(source["file"])
                     with Image.open(bank / source["file"]) as supplied:
                         ImageOps.fit(supplied.convert("RGB"), (1080, 1920),
                                      centering=(0.5, 0.42)).save(work / "background.jpg")
@@ -193,7 +238,7 @@ def render_story(data, root, day, output):
                     credit = source["game"].replace("Warhammer 40,000: ", "")
                     overlay(work / "overlay.png", turn["section"], turn["speaker"], caption,
                             turn["voice"], "W40K   •   " + credit, day,
-                            portrait=portrait if idx == 0 else None, username=turn["username"])
+                            portrait=portrait, username=turn["username"])
                     name = f"scene-{seq:03d}.mp4"
                     clips.append(f"file '{name}'\n")
                     zoom = f"1+0.095*(1-exp(-(on+{section_frame})/105))"
@@ -216,5 +261,6 @@ def render_story(data, root, day, output):
                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
                "-b:a", "128k", "-movflags", "+faststart", pending)
         pending.replace(output)
+    output.with_suffix(".backgrounds.json").write_text(json.dumps(background_sequence))
     print(f"{len(used_assets)} different backgrounds loaded from the local bank.")
     print(f"{portrait_count} speaker portrait inserts.")

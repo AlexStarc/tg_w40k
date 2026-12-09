@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from dotenv import load_dotenv
 
 from .history import read_day, read_telethon_day
+from .omlx import local_server
 from .publish import fit_video_for_telegram, send_video
 from .render import render_episode, synthesize
 from .script import generate_script
@@ -56,6 +57,9 @@ async def run_episode(root, chat_id, day, history, script, render, legacy=None, 
         for relation in result["relations"]:
             store.save_relation(chat_id, **relation)
         pending.replace(destination)
+        backgrounds = pending.with_suffix(".backgrounds.json")
+        if backgrounds.is_file():
+            backgrounds.replace(destination.with_suffix(".backgrounds.json"))
     return destination
 
 
@@ -183,8 +187,9 @@ def main(argv=None):
         def script(rows, context):
             if args.llm == "glm":
                 return generate_glm_story(rows, context, os.environ["GLM_API_KEY"])
-            return generate_script(rows, context, base_url, model,
-                                   api_key=os.environ.get("CHRONICLE_LLM_KEY"))
+            key = os.environ.get("CHRONICLE_LLM_KEY")
+            with local_server(base_url, model, key):
+                return generate_script(rows, context, base_url, model, api_key=key)
 
         def render(result, scratch, destination):
             if "turns" in result:

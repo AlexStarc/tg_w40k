@@ -1,8 +1,9 @@
 import json
 from dataclasses import asdict
-from urllib.parse import urlsplit
 
 import httpx
+
+from .omlx import local_url
 
 SYSTEM = (
     "Ты пишешь русские видеохроники в эстетике Warhammer 40K. "
@@ -48,10 +49,7 @@ def _groups(entries, budget):
 
 
 def generate_script(rows, context, base_url, model, *, api_key=None, transport=None, budget=16000):
-    url = urlsplit(base_url)
-    if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1"}
-            or url.username is not None or url.query or url.fragment or url.path.rstrip("/") != "/v1"):
-        raise ValueError("Expected a literal HTTP loopback URL ending in /v1")
+    local_url(base_url)
     if not model.strip():
         raise ValueError("Set CHRONICLE_MODEL to a local oMLX model ID")
     if budget < 1000:

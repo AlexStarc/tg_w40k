@@ -53,7 +53,7 @@ python main.py
 ### Local video chronicles (macOS)
 
 Run one episode by Moscow calendar date. The default script backend is local
-oMLX. `--llm glm` uses GLM‑5.3‑Flash through OpenCode and its Z.ai Coding Plan
+oMLX. `--llm glm` uses GLM‑5.4 through OpenCode and its Z.ai Coding Plan
 provider. It passes the selected day's text, nicknames, existing titles and
 reply structure to Z.ai. Fish Audio S2 Pro and rendering run on the Mac.
 Nothing is posted unless you pass `--send`.
@@ -103,6 +103,7 @@ Nothing is posted unless you pass `--send`.
    Legacy titles without an unambiguous match to a Telegram username remain
    separate, rather than being assigned by display name.
    The GLM MP4 goes to `~/Movies/W40K Chronicles/videos/w40k-2026-11-18-glm-flash-archive.mp4`.
+   The filename keeps its historical suffix so existing previews and upload retries still work.
    `~/Movies/W40K Chronicles/chronicle.sqlite3` contains chat text and
    continuity data; keep it private. To use another folder, pass `--root`.
 
