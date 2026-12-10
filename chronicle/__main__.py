@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from datetime import date
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -156,7 +157,7 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=Path.home() / "Movies/W40K Chronicles")
     parser.add_argument("--import-legacy", type=Path, help="Read old titles and chronicles from bot.db")
     parser.add_argument("--llm", choices=("local", "glm"), default="local")
-    parser.add_argument("--send", action="store_true", help="Send to the source chat as @w40k_log_bot")
+    parser.add_argument("--send", action="store_true", help="Send to the source chat using the configured bot")
     args = parser.parse_args(argv)
     load_dotenv(PROJECT / ".env")
     os.umask(0o077)
@@ -171,7 +172,7 @@ def main(argv=None):
         required = ("TG_API_ID", "TG_API_HASH",
                     "GLM_API_KEY" if args.llm == "glm" else "CHRONICLE_MODEL")
         if args.send:
-            required += ("BOT_TOKEN",)
+            required += ("BOT_TOKEN", "CHRONICLE_BOT_USERNAME")
         missing = [name for name in required if not os.environ.get(name)]
         if missing:
             print(f"Missing .env settings: {', '.join(missing)}.", file=sys.stderr)
@@ -205,6 +206,7 @@ def main(argv=None):
             root, chat_id, args.date, args.llm, lambda: _history(chat_id, args.date, root),
             script, render, legacy, report=report,
             bot_token=os.environ["BOT_TOKEN"] if args.send else None,
+            publisher=partial(send_video, expected_username=os.environ.get("CHRONICLE_BOT_USERNAME")),
         ))
     except Exception as exc:  # noqa: BLE001 -- avoid echoing secrets and chat contents at the CLI boundary.
         detail = ""

@@ -19,12 +19,13 @@ def test_publish_checks_bot_identity_and_chat(tmp_path):
         method = request.url.path.rsplit("/", 1)[1]
         methods.append(method)
         if method == "getMe":
-            return httpx.Response(200, json={"ok": True, "result": {"username": "w40k_log_bot", "is_bot": True}})
+            return httpx.Response(200, json={"ok": True, "result": {"username": "example_bot", "is_bot": True}})
         assert method == "sendVideo"
         assert b'name="chat_id"\r\n\r\n-100123' in request.read()
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
 
-    assert send_video("test", -100123, video, "test", transport=httpx.MockTransport(telegram)) == 42
+    assert send_video("test", -100123, video, "test", expected_username="@Example_Bot",
+                      transport=httpx.MockTransport(telegram)) == 42
     assert methods == ["getMe", "sendVideo"]
 
 
@@ -36,8 +37,17 @@ def test_publish_blocks_wrong_bot_before_upload(tmp_path):
         assert request.url.path.endswith("/getMe")
         return httpx.Response(200, json={"ok": True, "result": {"username": "other_bot", "is_bot": True}})
 
-    with pytest.raises(ValueError, match="w40k_log_bot"):
-        send_video("test", -100123, video, "", transport=httpx.MockTransport(telegram))
+    with pytest.raises(ValueError, match="CHRONICLE_BOT_USERNAME"):
+        send_video("test", -100123, video, "", expected_username="example_bot",
+                   transport=httpx.MockTransport(telegram))
+
+
+def test_publish_requires_expected_bot_before_network(tmp_path):
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    with pytest.raises(ValueError, match="CHRONICLE_BOT_USERNAME"):
+        send_video("test", -100123, video, "",
+                   transport=httpx.MockTransport(lambda _: pytest.fail("Unexpected request")))
 
 
 async def test_preview_retry_and_duplicate_use_same_video(tmp_path):

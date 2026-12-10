@@ -91,8 +91,9 @@ Nothing is posted unless you pass `--send`.
    .venv/bin/python -m chronicle --date 2026-11-18 --llm glm --send
    ```
 
-   `--send` requires the `BOT_TOKEN` of `@w40k_log_bot` in `.env`; the bot
-   must be able to send videos to the source chat. It reuses a matching
+   `--send` requires matching `BOT_TOKEN` and `CHRONICLE_BOT_USERNAME`
+   values in your local `.env`. The bot must be able to send videos
+   to the source chat. The command reuses a matching
    local MP4 and records the Telegram message ID after a successful upload.
    If the video is larger than the Bot API's 50 MB limit, it is compressed
    locally before upload without regenerating the narration.

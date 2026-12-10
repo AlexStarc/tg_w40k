@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 
 import httpx
 
-BOT = "w40k_log_bot"
 MAX_VIDEO = 50_000_000
 
 
@@ -37,7 +36,10 @@ def fit_video_for_telegram(path):
     return True
 
 
-def send_video(token, chat_id, path, caption, *, transport=None):
+def send_video(token, chat_id, path, caption, *, expected_username=None, transport=None):
+    username = (expected_username or "").strip().removeprefix("@").casefold()
+    if not username:
+        raise ValueError("Set CHRONICLE_BOT_USERNAME before publishing")
     if not path.is_file() or not 0 < path.stat().st_size <= MAX_VIDEO:
         raise ValueError("Expected a nonempty MP4 no larger than 50 MB")
     with httpx.Client(timeout=180, trust_env=False, follow_redirects=False, transport=transport) as client:
@@ -54,8 +56,8 @@ def send_video(token, chat_id, path, caption, *, transport=None):
                 raise RuntimeError(f"Telegram {method} failed") from None
 
         bot = call("getMe")
-        if not bot.get("is_bot") or bot.get("username", "").casefold() != BOT:
-            raise ValueError("BOT_TOKEN must belong to @w40k_log_bot")
+        if not bot.get("is_bot") or bot.get("username", "").casefold() != username:
+            raise ValueError("BOT_TOKEN does not match CHRONICLE_BOT_USERNAME")
         with path.open("rb") as video:
             sent = call("sendVideo", data={
                 "chat_id": str(chat_id), "caption": caption, "supports_streaming": "true",
