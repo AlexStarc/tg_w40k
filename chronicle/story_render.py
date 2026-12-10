@@ -151,6 +151,20 @@ def overlay(path, title, speaker, caption, role, credit, day, portrait=None, use
     layer.save(path)
 
 
+def compose_text(data, day):
+    """Format a story (turns) or scene script as a plain-text chronicle post."""
+    header = f"Хроника W40K · {day:%d.%m.%Y}\n\n«{data['title']}»\n\n"
+    parts = []
+    for turn in data.get("turns") or []:
+        if turn["voice"] == "narrator":
+            parts.append(turn["text"])
+        else:
+            parts.append(f"— {turn['speaker']}: {turn['text']}")
+    if not parts:
+        parts = [scene["narration"] for scene in data["scenes"]]
+    return header + "\n\n".join(parts)
+
+
 def render_story(data, root, day, output):
     voices = {}
     turns = [turn.copy() for turn in data["turns"]]

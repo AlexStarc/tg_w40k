@@ -15,12 +15,12 @@ from dotenv import load_dotenv
 
 from .history import read_day, read_telethon_day
 from .omlx import local_server
-from .publish import fit_video_for_telegram, send_video
+from .publish import fit_video_for_telegram, send_message, send_video
 from .render import render_episode, synthesize
 from .script import generate_script
 from .store import Store
 from .story import generate_glm_story
-from .story_render import render_story
+from .story_render import compose_text, render_story
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -118,11 +118,13 @@ def _digest(path):
 
 
 async def run_for_date(root, chat_id, day, llm, history, script, render, legacy, *,
-                       bot_token=None, report=lambda _: None, publisher=send_video):
+                       bot_token=None, report=lambda _: None, publisher=send_video,
+                       text_mode=False):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     store = Store(root / "chronicle.sqlite3")
     suffix = "-glm-flash-archive" if llm == "glm" else "-local"
-    destination = root / "videos" / f"w40k-{day.isoformat()}{suffix}.mp4"
+    folder, extension = ("posts", ".txt") if text_mode else ("videos", ".mp4")
+    destination = root / folder / f"w40k-{day.isoformat()}{suffix}{extension}"
     destination.parent.mkdir(exist_ok=True, mode=0o700)
     with destination.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -140,6 +142,13 @@ async def run_for_date(root, chat_id, day, llm, history, script, render, legacy,
             if destination is None:
                 return None
             store.record_artifact(chat_id, day, llm, destination, _digest(destination))
+        if text_mode:
+            if bot_token:
+                report("Telegram publishing")
+                message_id = publisher(bot_token, chat_id, destination.read_text(encoding="utf-8"))
+                store.record_publication(chat_id, day, llm, message_id)
+                print(f"Sent: Telegram message {message_id}")
+            return destination
         report("Telegram video size check")
         if fit_video_for_telegram(destination):
             store.record_artifact(chat_id, day, llm, destination, _digest(destination))
@@ -157,6 +166,8 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=Path.home() / "Movies/W40K Chronicles")
     parser.add_argument("--import-legacy", type=Path, help="Read old titles and chronicles from bot.db")
     parser.add_argument("--llm", choices=("local", "glm"), default="local")
+    parser.add_argument("--format", choices=("text", "video"), default="text",
+                        help="publish a text post (default) or render and send an MP4")
     parser.add_argument("--send", action="store_true", help="Send to the source chat using the configured bot")
     args = parser.parse_args(argv)
     load_dotenv(PROJECT / ".env")
@@ -193,6 +204,9 @@ def main(argv=None):
                 return generate_script(rows, context, base_url, model, api_key=key)
 
         def render(result, scratch, destination):
+            if args.format == "text":
+                destination.write_text(compose_text(result, args.date), encoding="utf-8")
+                return
             if "turns" in result:
                 report("Fish S2 Pro and story montage")
                 render_story(result, root, args.date, destination)
@@ -206,7 +220,9 @@ def main(argv=None):
             root, chat_id, args.date, args.llm, lambda: _history(chat_id, args.date, root),
             script, render, legacy, report=report,
             bot_token=os.environ["BOT_TOKEN"] if args.send else None,
-            publisher=partial(send_video, expected_username=os.environ.get("CHRONICLE_BOT_USERNAME")),
+            text_mode=args.format == "text",
+            publisher=partial(send_message if args.format == "text" else send_video,
+                              expected_username=os.environ.get("CHRONICLE_BOT_USERNAME")),
         ))
     except Exception as exc:  # noqa: BLE001 -- avoid echoing secrets and chat contents at the CLI boundary.
         detail = ""
